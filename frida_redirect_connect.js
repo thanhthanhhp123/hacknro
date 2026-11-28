@@ -4,8 +4,10 @@
 //   2) sau khi da biet, doi PROXY_HOST/PROXY_PORT phia duoi va bat REDIRECT=true
 //      de client noi vao proxy thay vi server thuc.
 //
-// Chay: frida -f Dragonboy252.exe -l frida_redirect_connect.js --no-pause
-// (hoac attach vao process dang chay). Can frida-il2cpp-bridge nếu muon resolve
+// Chay: frida -f Dragonboy252.exe -l frida_redirect_connect.js
+// (frida moi tu resume sau spawn, khong can/khong co --no-pause; neu ban dang
+// dung bang cu hon va process bi dung lai o REPL, go %resume).
+// Can frida-il2cpp-bridge nếu muon resolve
 // theo ten class/method chac chan hon offset; ban duoi dung Interceptor tren
 // export System/WinSock de khong phu thuoc offset IL2CPP cu the (chua xac nhan
 // tung offset nay trong report nen khong doan).
@@ -21,8 +23,24 @@ function ipToStr(buf) {
 // Hook o tang thap nhat, khong phu thuoc managed signature: ws2_32.dll connect()
 // day la noi cuoi cung moi duong (TcpClient managed, hay bat ky thu vien nao
 // khac client dung) deu phai di qua tren Windows.
-const connectPtr = Module.findExportByName("ws2_32.dll", "connect");
-if (connectPtr) {
+//
+// Frida 16+/17 bo global Module.findExportByName() (API cu) - phai lay Module
+// object roi goi .getExportByName() tren no. ws2_32.dll co the chua nap xong
+// luc script chay (resume ngay sau spawn) nen phai cho/poll, khong goi 1 lan.
+function hookConnect() {
+    const mod = Process.findModuleByName("ws2_32.dll");
+    if (!mod) {
+        setTimeout(hookConnect, 300);
+        return;
+    }
+    let connectPtr;
+    try {
+        connectPtr = mod.getExportByName("connect");
+    } catch (e) {
+        console.log(`[!] ws2_32.dll da nap nhung khong thay export 'connect': ${e}`);
+        return;
+    }
+
     Interceptor.attach(connectPtr, {
         onEnter(args) {
             // args[1] = const sockaddr*, args[2] = socklen_t
@@ -49,6 +67,6 @@ if (connectPtr) {
         },
     });
     console.log("[*] hook connect() dat xong, cho client ket noi...");
-} else {
-    console.log("[!] khong tim thay ws2_32.dll!connect - kiem tra lai process/module da load");
 }
+
+hookConnect();
